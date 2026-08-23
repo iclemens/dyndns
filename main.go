@@ -2,6 +2,7 @@ package main
 
 import (
   "context"
+	"crypto/subtle"
 	"log"
 	"net/http"
   "os"
@@ -19,9 +20,24 @@ func main() {
 		}),
 	)
 
+	authUser := os.Getenv("DDNS_USERNAME")
+	authPass := os.Getenv("DDNS_PASSWORD")
+	if authUser == "" || authPass == "" {
+		log.Fatal("DDNS_USERNAME and DDNS_PASSWORD must be set")
+	}
+
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		user, pass, ok := r.BasicAuth()
+		userMatch := subtle.ConstantTimeCompare([]byte(user), []byte(authUser)) == 1
+		passMatch := subtle.ConstantTimeCompare([]byte(pass), []byte(authPass)) == 1
+		if !ok || !userMatch || !passMatch {
+			w.Header().Set("WWW-Authenticate", `Basic realm="dyndns"`)
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			return
+		}
+
 		data := r.URL.Query()
 		ipv4 := data.Get("ipv4")
 		ipv6 := data.Get("ipv6")
